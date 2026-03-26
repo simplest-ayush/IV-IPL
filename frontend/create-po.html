@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create PO - PO Management System</title>
+    <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="navbar-inner">
+            <div class="navbar-left">
+                <a href="/dashboard" class="navbar-brand">IV PO System</a>
+                <div class="nav-links">
+                    <a href="/dashboard" class="nav-link">Dashboard</a>
+                    <a href="/create-po" class="nav-link active">Create PO</a>
+                </div>
+            </div>
+            <div class="navbar-right">
+                <div class="user-avatar" id="userAvatar">D</div>
+                <span class="user-name" id="userName">User</span>
+                <button class="btn-logout" onclick="logout()">Logout</button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="main-content">
+        <div class="page-header">
+            <h2>Create New Purchase Order</h2>
+            <a href="/dashboard" class="btn-outline">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="vertical-align: middle;"><path d="M10 12L6 8l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                Back
+            </a>
+        </div>
+
+        <form id="poForm" onsubmit="submitPO(event)">
+            <!-- Vendor Selection -->
+            <div class="form-section">
+                <h5>Vendor Details</h5>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="vendorSelect">Select Vendor *</label>
+                        <select class="form-control" id="vendorSelect" required>
+                            <option value="">-- Choose a vendor --</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Vendor Info</label>
+                        <div class="vendor-info-display" id="vendorInfo">
+                            Select a vendor to see details
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Order Items -->
+            <div class="form-section">
+                <h5>Order Items</h5>
+
+                <!-- Desktop table -->
+                <div class="items-table-wrapper">
+                    <table class="items-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 28%;">Product</th>
+                                <th style="width: 13%;">SKU</th>
+                                <th style="width: 12%;">Unit Price</th>
+                                <th style="width: 10%;">Qty</th>
+                                <th style="width: 13%;">Line Total</th>
+                                <th style="width: 16%;">AI Desc</th>
+                                <th style="width: 8%;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="itemsBody">
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Mobile item cards -->
+                <div class="items-mobile" id="itemsMobile"></div>
+
+                <div style="margin-top: 1rem;">
+                    <button type="button" class="btn-outline" onclick="addItemRow()">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="vertical-align: middle;"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                        Add Product Row
+                    </button>
+                </div>
+
+                <!-- Order Summary -->
+                <div class="order-summary">
+                    <div class="summary-row">
+                        <span>Subtotal:</span>
+                        <span id="subtotal">&#8377;0.00</span>
+                    </div>
+                    <div class="summary-row">
+                        <span>Tax (5%):</span>
+                        <span id="taxAmount">&#8377;0.00</span>
+                    </div>
+                    <div class="summary-row total">
+                        <span>Total Amount:</span>
+                        <span id="totalAmount">&#8377;0.00</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Notes -->
+            <div class="form-section">
+                <h5>Additional Notes</h5>
+                <div class="form-group">
+                    <textarea class="form-control" id="poNotes" rows="3" placeholder="Any special instructions or notes for this order..."></textarea>
+                </div>
+            </div>
+
+            <!-- Submit -->
+            <div class="form-footer">
+                <a href="/dashboard" class="btn-outline" style="padding: 0.6rem 1.5rem;">Cancel</a>
+                <button type="submit" class="btn-primary-custom" style="padding: 0.6rem 2rem; font-size: 1rem;" id="submitBtn">
+                    Create Purchase Order
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        checkAuth();
+
+        document.getElementById('userName').textContent = localStorage.getItem('userName') || 'User';
+        document.getElementById('userAvatar').textContent = (localStorage.getItem('userName') || 'U')[0].toUpperCase();
+
+        let vendors = [];
+        let products = [];
+        let rowCounter = 0;
+
+        init();
+
+        async function init() {
+            try {
+                [vendors, products] = await Promise.all([
+                    apiGet('/api/vendors'),
+                    apiGet('/api/products'),
+                ]);
+
+                const vendorSelect = document.getElementById('vendorSelect');
+                vendors.forEach(v => {
+                    const opt = document.createElement('option');
+                    opt.value = v.id;
+                    opt.textContent = `${v.name} (Rating: ${v.rating}/5)`;
+                    vendorSelect.appendChild(opt);
+                });
+
+                vendorSelect.addEventListener('change', function() {
+                    const vendor = vendors.find(v => v.id === parseInt(this.value));
+                    const infoDiv = document.getElementById('vendorInfo');
+                    if (vendor) {
+                        infoDiv.innerHTML = `<span style="color: var(--gray-700);"><strong>${vendor.name}</strong> &bull; ${vendor.contact} &bull; ${vendor.email}</span>`;
+                    } else {
+                        infoDiv.textContent = 'Select a vendor to see details';
+                    }
+                });
+
+                addItemRow();
+            } catch (err) {
+                showToast('Failed to load data. Make sure the server is running and database is seeded.', 'error');
+            }
+        }
+
+        function getProductOptions() {
+            return products.map(p =>
+                `<option value="${p.id}" data-price="${p.unit_price}" data-sku="${p.sku}" data-category="${p.category}" data-name="${p.name}">${p.name} (Stock: ${p.stock_level})</option>`
+            ).join('');
+        }
+
+        function addItemRow() {
+            rowCounter++;
+            const productOptions = getProductOptions();
+
+            // Desktop table row
+            const tbody = document.getElementById('itemsBody');
+            const row = document.createElement('tr');
+            row.id = `item-row-${rowCounter}`;
+            row.dataset.rowId = rowCounter;
+            row.innerHTML = `
+                <td>
+                    <select class="form-control product-select" data-row="${rowCounter}" onchange="onProductChange(${rowCounter})" required>
+                        <option value="">-- Select --</option>
+                        ${productOptions}
+                    </select>
+                </td>
+                <td><span class="sku-display" id="sku-${rowCounter}" style="font-size: 0.85rem; color: var(--gray-500);">-</span></td>
+                <td><span class="price-display" id="price-${rowCounter}" style="font-size: 0.85rem;">&#8377;0.00</span></td>
+                <td>
+                    <input type="number" class="form-control qty-input" data-row="${rowCounter}" min="1" value="1"
+                           onchange="updateLineTotal(${rowCounter})" oninput="updateLineTotal(${rowCounter})" required>
+                </td>
+                <td><strong class="line-total" id="total-${rowCounter}">&#8377;0.00</strong></td>
+                <td>
+                    <button type="button" class="btn-ai" onclick="generateAIDescription(${rowCounter})" id="ai-btn-${rowCounter}" disabled>
+                        Auto-Desc
+                    </button>
+                    <div id="ai-desc-${rowCounter}"></div>
+                </td>
+                <td>
+                    <button type="button" class="btn-danger-outline" onclick="removeItemRow(${rowCounter})">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                    </button>
+                </td>
+            `;
+            tbody.appendChild(row);
+
+            // Mobile item card
+            const mobileContainer = document.getElementById('itemsMobile');
+            const card = document.createElement('div');
+            card.className = 'item-card';
+            card.id = `item-card-${rowCounter}`;
+            card.dataset.rowId = rowCounter;
+            card.innerHTML = `
+                <div class="item-card-field">
+                    <label>Product</label>
+                    <select class="form-control product-select-mobile" data-row="${rowCounter}" onchange="onProductChange(${rowCounter})" required>
+                        <option value="">-- Select Product --</option>
+                        ${productOptions}
+                    </select>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                    <div class="item-card-field">
+                        <label>SKU</label>
+                        <div id="sku-m-${rowCounter}" style="font-size:0.85rem; color:var(--gray-500); padding:0.25rem 0;">-</div>
+                    </div>
+                    <div class="item-card-field">
+                        <label>Unit Price</label>
+                        <div id="price-m-${rowCounter}" style="font-size:0.85rem; padding:0.25rem 0;">&#8377;0.00</div>
+                    </div>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                    <div class="item-card-field">
+                        <label>Quantity</label>
+                        <input type="number" class="form-control qty-input-mobile" data-row="${rowCounter}" min="1" value="1"
+                               onchange="updateLineTotal(${rowCounter})" oninput="updateLineTotal(${rowCounter})" required>
+                    </div>
+                    <div class="item-card-field">
+                        <label>Line Total</label>
+                        <div style="font-weight:700; font-size:1rem; padding:0.25rem 0;" class="line-total" id="total-m-${rowCounter}">&#8377;0.00</div>
+                    </div>
+                </div>
+                <div class="item-card-actions">
+                    <button type="button" class="btn-ai" onclick="generateAIDescription(${rowCounter})" id="ai-btn-m-${rowCounter}" disabled>
+                        Auto-Desc
+                    </button>
+                    <div id="ai-desc-m-${rowCounter}" style="flex:1;"></div>
+                    <button type="button" class="btn-danger-outline" onclick="removeItemRow(${rowCounter})">Remove</button>
+                </div>
+            `;
+            mobileContainer.appendChild(card);
+        }
+
+        function onProductChange(rowId) {
+            // Sync desktop and mobile selects
+            const desktopSelect = document.querySelector(`#item-row-${rowId} .product-select`);
+            const mobileSelect = document.querySelector(`#item-card-${rowId} .product-select-mobile`);
+            const source = event ? event.target : desktopSelect;
+            const value = source.value;
+
+            if (desktopSelect) desktopSelect.value = value;
+            if (mobileSelect) mobileSelect.value = value;
+
+            const option = source.options[source.selectedIndex];
+
+            if (option && option.value) {
+                const price = parseFloat(option.dataset.price);
+                const sku = option.dataset.sku;
+                // Desktop
+                const skuEl = document.getElementById(`sku-${rowId}`);
+                const priceEl = document.getElementById(`price-${rowId}`);
+                const aiBtn = document.getElementById(`ai-btn-${rowId}`);
+                if (skuEl) skuEl.textContent = sku;
+                if (priceEl) priceEl.innerHTML = '&#8377;' + price.toFixed(2);
+                if (aiBtn) aiBtn.disabled = false;
+                // Mobile
+                const skuM = document.getElementById(`sku-m-${rowId}`);
+                const priceM = document.getElementById(`price-m-${rowId}`);
+                const aiBtnM = document.getElementById(`ai-btn-m-${rowId}`);
+                if (skuM) skuM.textContent = sku;
+                if (priceM) priceM.innerHTML = '&#8377;' + price.toFixed(2);
+                if (aiBtnM) aiBtnM.disabled = false;
+            } else {
+                // Reset
+                const els = ['sku', 'price', 'sku-m', 'price-m'];
+                const skuEl = document.getElementById(`sku-${rowId}`);
+                const priceEl = document.getElementById(`price-${rowId}`);
+                const skuM = document.getElementById(`sku-m-${rowId}`);
+                const priceM = document.getElementById(`price-m-${rowId}`);
+                if (skuEl) skuEl.textContent = '-';
+                if (priceEl) priceEl.innerHTML = '&#8377;0.00';
+                if (skuM) skuM.textContent = '-';
+                if (priceM) priceM.innerHTML = '&#8377;0.00';
+                const aiBtn = document.getElementById(`ai-btn-${rowId}`);
+                const aiBtnM = document.getElementById(`ai-btn-m-${rowId}`);
+                if (aiBtn) aiBtn.disabled = true;
+                if (aiBtnM) aiBtnM.disabled = true;
+            }
+
+            updateLineTotal(rowId);
+        }
+
+        function updateLineTotal(rowId) {
+            // Sync qty between desktop and mobile
+            const desktopQty = document.querySelector(`#item-row-${rowId} .qty-input`);
+            const mobileQty = document.querySelector(`#item-card-${rowId} .qty-input-mobile`);
+            const source = event ? event.target : desktopQty;
+
+            if (source && source.classList.contains('qty-input') && mobileQty) {
+                mobileQty.value = source.value;
+            } else if (source && source.classList.contains('qty-input-mobile') && desktopQty) {
+                desktopQty.value = source.value;
+            }
+
+            const select = document.querySelector(`#item-row-${rowId} .product-select`) ||
+                           document.querySelector(`#item-card-${rowId} .product-select-mobile`);
+            const qtyInput = desktopQty || mobileQty;
+            const option = select ? select.options[select.selectedIndex] : null;
+
+            let lineTotal = 0;
+            if (option && option.value) {
+                const price = parseFloat(option.dataset.price);
+                const qty = parseInt(qtyInput.value) || 0;
+                lineTotal = price * qty;
+            }
+
+            const formatted = '&#8377;' + lineTotal.toFixed(2);
+            const totalD = document.getElementById(`total-${rowId}`);
+            const totalM = document.getElementById(`total-m-${rowId}`);
+            if (totalD) totalD.innerHTML = formatted;
+            if (totalM) totalM.innerHTML = formatted;
+
+            recalculateOrderTotal();
+        }
+
+        function recalculateOrderTotal() {
+            let subtotal = 0;
+            // Gather from desktop line totals (they're always in sync)
+            document.querySelectorAll('#itemsBody .line-total').forEach(el => {
+                const val = el.textContent.replace(/[^\d.]/g, '');
+                subtotal += parseFloat(val) || 0;
+            });
+
+            const tax = subtotal * 0.05;
+            const total = subtotal + tax;
+
+            document.getElementById('subtotal').innerHTML = '&#8377;' + subtotal.toFixed(2);
+            document.getElementById('taxAmount').innerHTML = '&#8377;' + tax.toFixed(2);
+            document.getElementById('totalAmount').innerHTML = '&#8377;' + total.toFixed(2);
+        }
+
+        function removeItemRow(rowId) {
+            const rows = document.querySelectorAll('#itemsBody tr');
+            if (rows.length <= 1) {
+                showToast('At least one item is required', 'error');
+                return;
+            }
+            const row = document.getElementById(`item-row-${rowId}`);
+            const card = document.getElementById(`item-card-${rowId}`);
+            if (row) row.remove();
+            if (card) card.remove();
+            recalculateOrderTotal();
+        }
+
+        async function generateAIDescription(rowId) {
+            const select = document.querySelector(`#item-row-${rowId} .product-select`) ||
+                           document.querySelector(`#item-card-${rowId} .product-select-mobile`);
+            const option = select.options[select.selectedIndex];
+            if (!option || !option.value) return;
+
+            const productName = option.dataset.name;
+            const category = option.dataset.category;
+
+            // Disable both buttons
+            const btns = [document.getElementById(`ai-btn-${rowId}`), document.getElementById(`ai-btn-m-${rowId}`)];
+            btns.forEach(btn => { if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; } });
+
+            try {
+                const result = await apiPost('/api/ai/generate-description', {
+                    product_name: productName,
+                    category: category,
+                });
+                const html = `<div class="ai-description">${result.description}<br><small style="opacity: 0.7;">Source: ${result.source}</small></div>`;
+                const descD = document.getElementById(`ai-desc-${rowId}`);
+                const descM = document.getElementById(`ai-desc-m-${rowId}`);
+                if (descD) descD.innerHTML = html;
+                if (descM) descM.innerHTML = html;
+            } catch (err) {
+                const errHtml = '<div class="ai-description" style="border-color: #fee2e2; color: #991b1b;">Failed to generate</div>';
+                const descD = document.getElementById(`ai-desc-${rowId}`);
+                const descM = document.getElementById(`ai-desc-m-${rowId}`);
+                if (descD) descD.innerHTML = errHtml;
+                if (descM) descM.innerHTML = errHtml;
+            } finally {
+                btns.forEach(btn => { if (btn) { btn.innerHTML = 'Auto-Desc'; btn.disabled = false; } });
+            }
+        }
+
+        async function submitPO(e) {
+            e.preventDefault();
+
+            const vendorId = parseInt(document.getElementById('vendorSelect').value);
+            if (!vendorId) {
+                showToast('Please select a vendor', 'error');
+                return;
+            }
+
+            const items = [];
+            const rows = document.querySelectorAll('#itemsBody tr');
+            for (const row of rows) {
+                const select = row.querySelector('.product-select');
+                const qtyInput = row.querySelector('.qty-input');
+
+                if (!select.value) {
+                    showToast('Please select a product for all rows', 'error');
+                    return;
+                }
+
+                items.push({
+                    product_id: parseInt(select.value),
+                    quantity: parseInt(qtyInput.value) || 1,
+                });
+            }
+
+            if (items.length === 0) {
+                showToast('Add at least one item', 'error');
+                return;
+            }
+
+            const submitBtn = document.getElementById('submitBtn');
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span class="spinner"></span> Creating...';
+
+            try {
+                const po = await apiPost('/api/purchase-orders', {
+                    vendor_id: vendorId,
+                    notes: document.getElementById('poNotes').value || null,
+                    items: items,
+                });
+
+                showToast(`PO ${po.reference_no} created!`, 'success');
+                setTimeout(() => { window.location.href = '/dashboard'; }, 1500);
+            } catch (err) {
+                showToast('Failed to create PO: ' + (err.message || 'Unknown error'), 'error');
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = 'Create Purchase Order';
+            }
+        }
+    </script>
+</body>
+</html>
